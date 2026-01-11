@@ -1,0 +1,20 @@
+# Binaries
+
+mascsi-rs/target/
+
+# Go
+go.sum
+vendor/
+
+# Rust
+target/
+**/*.rs.bk
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Temporary
+/tmp/csi.sock
+*.log

@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mascsi-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  # 指定使用哪个 StorageClass。
+  # 即使是静态 PV，最好也指定这个，以便精确匹配到我们创建的那个 PV。
+  storageClassName: mascsi-hostpath
+  resources:
+    requests:
+      storage: 1Gi

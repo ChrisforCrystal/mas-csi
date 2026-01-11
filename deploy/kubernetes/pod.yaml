@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: task-pv-pod
+spec:
+  containers:
+    - name: task-pv-container
+      image: alpine
+      # 业务逻辑：
+      # 1. 向挂载路径写入 "CSI Verified" 文件，证明可写。
+      # 2. sleep 3600 (1小时) 保持 Pod 运行，以便我们进去查看。
+      command: ["/bin/sh", "-c"]
+      args: ["echo 'CSI Verified' > /mnt/data/verified && sleep 3600"]
+
+      volumeMounts:
+        # [容器内视角]
+        # 将名为 task-pv-storage 的卷挂载到容器内的 /mnt/data 目录。
+        # 容器只管往 /mnt/data 里写数据，根本不知道底层是本地磁盘还是云盘。
+        - mountPath: "/mnt/data"
+          name: task-pv-storage
+
+  volumes:
+    # [Pod 视角]
+    # 定义一个卷，名字叫 task-pv-storage。
+    # 它的来源不是 docker run -v，而是一个 PersistentVolumeClaim (PVC)。
+    - name: task-pv-storage
+      persistentVolumeClaim:
+        # 指向我们之前创建的那个 PVC (mascsi-pvc)。
+        # K8s 会自动找到这个 PVC 绑定的 PV，
+        # 然后调用我们的 CSI 驱动 (NodePublishVolume) 把那个 PV 的数据挂载进来。
+        claimName: mascsi-pvc

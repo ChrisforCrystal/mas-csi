@@ -1,0 +1,115 @@
+# ==============================================================================
+# 核心逻辑解释：
+# 你的理解非常正确！Kubelet 并不自己执行 `mount`，而是“委托”给我们。
+# 流程如下：
+# 1. Kubelet 发现 Pod 需要挂载，它准备好 /var/lib/kubelet/pods/... 这个空目录。
+# 2. Kubelet 调用我们的 NodePublishVolume 接口。
+# 3. 我们的驱动容器执行 `mount --bind 源 目标`。
+# 4. 关键点：因为下面配置了 `Bidirectional`，我们容器里的这次挂载，会“穿透”到宿主机。
+# ==============================================================================
+
+kind: DaemonSet
+apiVersion: apps/v1
+metadata:
+  name: mascsi-node
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app: mascsi-node
+  template:
+    metadata:
+      labels:
+        app: mascsi-node
+    spec:
+      # 建议开启，让 Pod 使用宿主机网络，防止网络隔离导致连接问题
+      hostNetwork: true
+
+      containers:
+        # ==========================================================
+        # 容器 A: CSI Driver (核心业务逻辑)
+        # ==========================================================
+        - name: csi-driver
+          securityContext:
+            # [必须配置] 特权模式。
+            # 只有开启这个，容器才有权限执行 mount/umount 系统调用。
+            privileged: true
+          image: mascsi:v0.1.0
+          imagePullPolicy: IfNotPresent
+          args:
+            # 监听 Unix Socket，接收 Kubelet 的指令
+            - "--endpoint=unix:///csi/csi.sock"
+            # 获取当前节点 ID
+            - "--nodeid=$(NODE_ID)"
+          env:
+            - name: NODE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          volumeMounts:
+            # 1. 挂载 Socket 目录
+            # 目的：把生成的 socket 文件暴露给同一个 Pod 里的 Sidecar 容器
+            - name: socket-dir
+              mountPath: /csi
+
+            # 2. 挂载 Pod 的挂载点根目录 [这是最关键的一行！]
+            # 目的：让容器能看到 Kubelet 在宿主机上创建的那些“目标坑位”。
+            # Bidirectional (双向传播)：
+            #   - 宿主机的变化，容器能看到 (默认 HostToContainer)
+            #   - 容器里的挂载，宿主机也能看到！(ContainerToHost)
+            # 如果没有这个，你在容器里 mount 成功了，宿主机上一看还是空的。
+            - name: mountpoint-dir
+              mountPath: /var/lib/kubelet/pods
+              mountPropagation: "Bidirectional"
+
+            # 3. 挂载插件专用目录
+            # 目的：存放我们自己的临时数据，比如 socket 或者其他状态文件
+            - name: plugin-dir
+              mountPath: /var/lib/kubelet/plugins/hostpath.masallsome.com
+              mountPropagation: "Bidirectional"
+
+        # ==========================================================
+        # 容器 B: Node Driver Registrar (官方 Sidecar)
+        # ==========================================================
+        # 它的工作很简单：
+        # 1. 等待我们的 socket 启动。
+        # 2. 启动后，它通过 socket 问我们 "GetPluginInfo" 拿到驱动名字。
+        # 3. 它去 /registration 目录写一个文件，告诉 Kubelet："嘿，这里有个驱动活了！"
+        - name: node-driver-registrar
+          image: registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.8.0
+          args:
+            # 连谁？连我们的驱动容器
+            - "--csi-address=/csi/csi.sock"
+            # 告诉 Kubelet 我们的 socket 在宿主机哪个位置 (供 Kubelet 调用)
+            - "--kubelet-registration-path=/var/lib/kubelet/plugins/hostpath.masallsome.com/csi.sock"
+          volumeMounts:
+            # 拿到我们生成的 socket
+            - name: socket-dir
+              mountPath: /csi
+            # Kubelet 的注册中心目录
+            - name: registration-dir
+              mountPath: /registration
+
+      # ==========================================================
+      # Volumes: 宿主机目录映射
+      # ==========================================================
+      volumes:
+        - name: socket-dir
+          hostPath:
+            # 对应宿主机上的插件目录
+            path: /var/lib/kubelet/plugins/hostpath.masallsome.com
+            type: DirectoryOrCreate
+        - name: registration-dir
+          hostPath:
+            # 对应宿主机上 Kubelet 的注册表目录 (标准路径，不能改)
+            path: /var/lib/kubelet/plugins_registry
+            type: Directory
+        - name: mountpoint-dir
+          hostPath:
+            # 对应宿主机上所有 Pod 的 volume 挂载根路径 (标准路径)
+            path: /var/lib/kubelet/pods
+            type: Directory
+        - name: plugin-dir
+          hostPath:
+            path: /var/lib/kubelet/plugins/hostpath.masallsome.com
+            type: DirectoryOrCreate

@@ -1,0 +1,16 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: mascsi-hostpath
+# 指明这个 StorageClass 由谁来负责供给。
+# K8s 看到这个名字，就会去问我们的 Controller Plugin：“能不能帮我建个盘？”
+# (虽然我们 MVP 是静态的，Controller 直接返回 Unimplemented，但这个配置还是需要的)
+provisioner: hostpath.masallsome.com
+
+reclaimPolicy: Delete
+
+# 关键配置！
+# Immediate: 创建 PVC 立刻绑定 PV/创建卷。适合静态 PV 和不依赖拓扑的卷。
+# WaitForFirstConsumer: 等 Pod 调度到节点上才创建/绑定。因为 HostPath 强依赖节点，
+# 实际上生产环境的 HostPath 必须用这个。但为了 MVP 验证方便防止死锁，我们先用 Immediate。
+volumeBindingMode: Immediate

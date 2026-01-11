@@ -1,0 +1,19 @@
+apiVersion: storage.k8s.io/v1
+kind: CSIDriver
+metadata:
+  # 必须与 GetPluginInfo() 返回的 Name 一致！
+  name: hostpath.masallsome.com
+spec:
+  # attachRequired: false 表示我们不需要 ControllerPublishVolume 步骤。
+  # 因为 HostPath 就在本地，不需要像云盘那样“挂载到虚拟机的节点上”这一步。
+  # 直接 NodePublishVolume (Bind Mount) 即可。
+  attachRequired: false
+
+  # podInfoOnMount: true 表示 Kubelet 在调用 NodePublishVolume 时，
+  # 会把 Pod 的元数据（如 PodName, Namespace, UID）放在 volume_context 里传给我们。
+  # 即使我们 MVP 没用上，这在生产中做监控和鉴权很有用。
+  podInfoOnMount: true
+
+  # 支持的卷模式：Persistent (持久化 PVC)
+  volumeLifecycleModes:
+    - Persistent

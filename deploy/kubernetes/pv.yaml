@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: mascsi-pv
+spec:
+  capacity:
+    storage: 1Gi
+  # 必须是 Filesystem，因为我们的 HostPath 驱动只支持挂载目录
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  # Retain: 删除 PVC 后，这个 PV 不会被自动删除，数据保留。
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: mascsi-hostpath
+
+  # CSI 部分配置 (静态 PV 必须配置这里)
+  csi:
+    # 指向我们的驱动名字 (必须和 GetPluginInfo 返回的一致)
+    driver: hostpath.masallsome.com
+    # 唯一的 Volume ID。
+    # Driver 会拿到这个 ID，然后在 /tmp/csi-data/ 下找对应的目录。
+    volumeHandle: volume-1
+    # 可选属性，会传给 NodePublishVolume 的 volume_context
+    volumeAttributes:
+      storage.kubernetes.io/csiProvisionerIdentity: 1673397984189-8081-hostpath.masallsome.com
